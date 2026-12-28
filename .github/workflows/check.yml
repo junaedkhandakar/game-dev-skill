@@ -1,0 +1,35 @@
+name: Validate Skill & Kit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Validate JSON manifests
+        run: |
+          node -e '
+            const fs = require("fs");
+            for (const f of ["plugin.json", ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json", "gemini-extension.json"]) {
+              JSON.parse(fs.readFileSync(f, "utf8"));
+              console.log("OK", f);
+            }
+          '
+
+      - name: Syntax-check kit and build scripts
+        run: |
+          for f in scripts/build-llms-full.mjs skills/game-dev-skill/scripts/kit/*.js skills/game-dev-skill/scripts/kit/*.mjs; do
+            node --check "$f"
+            echo "OK $f"
+          done
+
+      - name: Verify llms-full.txt is in sync
+        run: node scripts/build-llms-full.mjs --check

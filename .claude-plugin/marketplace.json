@@ -1,0 +1,17 @@
+{
+  "name": "game-dev-skill",
+  "owner": {
+    "name": "junaedkhandakar"
+  },
+  "metadata": {
+    "description": "Three.js game dev skill and tested graphics kit for making browser games photorealistic.",
+    "version": "1.0.0"
+  },
+  "plugins": [
+    {
+      "name": "game-dev-skill",
+      "source": "./",
+      "description": "Turns a simple Three.js browser game into a photorealistic version of itself using a tested graphics kit, CC0 Poly Haven scans, and 100 targeted visual/audio upgrades."
+    }
+  ]
+}

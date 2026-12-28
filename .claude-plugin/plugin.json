@@ -1,0 +1,12 @@
+{
+  "name": "game-dev-skill",
+  "description": "Turns a simple Three.js browser game into a photorealistic version of itself using a tested graphics kit, CC0 Poly Haven scans, and a structured 8-step visual upgrade method with 100 targeted upgrades.",
+  "version": "1.0.0",
+  "author": {
+    "name": "junaedkhandakar",
+    "url": "https://github.com/junaedkhandakar"
+  },
+  "repository": "https://github.com/junaedkhandakar/game-dev-skill",
+  "license": "CC0-1.0",
+  "skills": "./skills/"
+}

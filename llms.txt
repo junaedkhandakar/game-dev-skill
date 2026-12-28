@@ -1,0 +1,21 @@
+# game-dev-skill
+
+> Turns a simple Three.js browser game into a photorealistic version of itself using a tested 7-file graphics kit, CC0 Poly Haven scans, and a structured 8-step visual upgrade method with 100 targeted upgrades.
+
+## Complete Single-File Bundle (Recommended for Web AI Chats)
+- [Full Skill + References + Graphics Kit](https://raw.githubusercontent.com/junaedkhandakar/game-dev-skill/main/llms-full.txt): Everything in one file for single-fetch AI tools.
+
+## Skill & References
+- [SKILL.md](https://raw.githubusercontent.com/junaedkhandakar/game-dev-skill/main/skills/game-dev-skill/SKILL.md): 8-step method and core realism rules.
+- [upgrades.md](https://raw.githubusercontent.com/junaedkhandakar/game-dev-skill/main/skills/game-dev-skill/references/upgrades.md): Genre start sets and all 100 visual/audio upgrades.
+- [materials.md](https://raw.githubusercontent.com/junaedkhandakar/game-dev-skill/main/skills/game-dev-skill/references/materials.md): CC0 Poly Haven surfaces, skies, and models.
+- [kit-guide.md](https://raw.githubusercontent.com/junaedkhandakar/game-dev-skill/main/skills/game-dev-skill/references/kit-guide.md): Three.js r182+ integration guide, gotchas, and SDF sculpting.
+
+## Tested Three.js Graphics Kit (`scripts/kit/`)
+- [look.js](https://raw.githubusercontent.com/junaedkhandakar/game-dev-skill/main/skills/game-dev-skill/scripts/kit/look.js): HDR sky + sun, world-scale `surface()`, GLTF `model()`, `Look` post-processing & `look.check()`, `Spray`, `rock()`.
+- [sculpt.js](https://raw.githubusercontent.com/junaedkhandakar/game-dev-skill/main/skills/game-dev-skill/scripts/kit/sculpt.js): SDF-to-mesh generator.
+- [person.js](https://raw.githubusercontent.com/junaedkhandakar/game-dev-skill/main/skills/game-dev-skill/scripts/kit/person.js): Skinned clothed human (`person`, `stand`).
+- [car.js](https://raw.githubusercontent.com/junaedkhandakar/game-dev-skill/main/skills/game-dev-skill/scripts/kit/car.js): Sculpted coupe (`car`).
+- [steel.js](https://raw.githubusercontent.com/junaedkhandakar/game-dev-skill/main/skills/game-dev-skill/scripts/kit/steel.js): Brushed steel, folded `plate`, off-road `wheel`, `Mirror`.
+- [get.mjs](https://raw.githubusercontent.com/junaedkhandakar/game-dev-skill/main/skills/game-dev-skill/scripts/kit/get.mjs): Poly Haven CC0 asset packer (`assets.js`).
+- [one.mjs](https://raw.githubusercontent.com/junaedkhandakar/game-dev-skill/main/skills/game-dev-skill/scripts/kit/one.mjs): Single-file offline HTML bundler.
