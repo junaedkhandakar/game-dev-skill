@@ -10,7 +10,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const base = path.join(root, 'skills', 'game-dev-skill');
 const read = (rel) => fs.readFileSync(path.join(base, rel), 'utf8').replace(/\r\n/g, '\n').trimEnd();
 
-const kitFiles = ['look.js', 'sculpt.js', 'person.js', 'car.js', 'steel.js', 'get.mjs', 'one.mjs'];
+const kitFiles = ['look.js', 'sculpt.js', 'person.js', 'car.js', 'steel.js', 'audio.js', 'nature.js', 'quality.js', 'controls.js', 'get.mjs', 'one.mjs'];
 
 const sections = [
   '# game-dev-skill (Complete Single-File Bundle)',
@@ -33,6 +33,18 @@ const sections = [
   '---',
   '',
   read('references/kit-guide.md'),
+  '',
+  '---',
+  '',
+  read('references/shader-recipes.md'),
+  '',
+  '---',
+  '',
+  read('references/game-loop.md'),
+  '',
+  '---',
+  '',
+  read('references/performance.md'),
   '',
   '---',
   '',

@@ -1,21 +1,31 @@
 # game-dev-skill
 
-> Turns a simple Three.js browser game into a photorealistic version of itself using a tested 7-file graphics kit, CC0 Poly Haven scans, and a structured 8-step visual upgrade method with 100 targeted upgrades.
+> Builds or upgrades Three.js browser games to photorealistic quality using an 11-file tested graphics/audio/controls kit, CC0 Poly Haven scans, and a structured 8-step visual upgrade method with 100 targeted upgrades.
 
 ## Complete Single-File Bundle (Recommended for Web AI Chats)
 - [Full Skill + References + Graphics Kit](https://raw.githubusercontent.com/junaedkhandakar/game-dev-skill/main/llms-full.txt): Everything in one file for single-fetch AI tools.
 
 ## Skill & References
-- [SKILL.md](https://raw.githubusercontent.com/junaedkhandakar/game-dev-skill/main/skills/game-dev-skill/SKILL.md): 8-step method and core realism rules.
+- [SKILL.md](https://raw.githubusercontent.com/junaedkhandakar/game-dev-skill/main/skills/game-dev-skill/SKILL.md): 8-step method, from-scratch routing, and core realism rules.
 - [upgrades.md](https://raw.githubusercontent.com/junaedkhandakar/game-dev-skill/main/skills/game-dev-skill/references/upgrades.md): Genre start sets and all 100 visual/audio upgrades.
 - [materials.md](https://raw.githubusercontent.com/junaedkhandakar/game-dev-skill/main/skills/game-dev-skill/references/materials.md): CC0 Poly Haven surfaces, skies, and models.
 - [kit-guide.md](https://raw.githubusercontent.com/junaedkhandakar/game-dev-skill/main/skills/game-dev-skill/references/kit-guide.md): Three.js r182+ integration guide, gotchas, and SDF sculpting.
+- [shader-recipes.md](https://raw.githubusercontent.com/junaedkhandakar/game-dev-skill/main/skills/game-dev-skill/references/shader-recipes.md): Copy-pasteable `surface()` GLSL hooks (lanes, puddles, grime, parallax windows, surf).
+- [game-loop.md](https://raw.githubusercontent.com/junaedkhandakar/game-dev-skill/main/skills/game-dev-skill/references/game-loop.md): Fixed-timestep loop, state machine, replay camera, mobile controls, disposal.
+- [performance.md](https://raw.githubusercontent.com/junaedkhandakar/game-dev-skill/main/skills/game-dev-skill/references/performance.md): 60 FPS budgets, instancing, shadow frustum, and diagnostics.
 
-## Tested Three.js Graphics Kit (`scripts/kit/`)
+## Tested Three.js Kit (`skills/game-dev-skill/scripts/kit/`)
 - [look.js](https://raw.githubusercontent.com/junaedkhandakar/game-dev-skill/main/skills/game-dev-skill/scripts/kit/look.js): HDR sky + sun, world-scale `surface()`, GLTF `model()`, `Look` post-processing & `look.check()`, `Spray`, `rock()`.
 - [sculpt.js](https://raw.githubusercontent.com/junaedkhandakar/game-dev-skill/main/skills/game-dev-skill/scripts/kit/sculpt.js): SDF-to-mesh generator.
 - [person.js](https://raw.githubusercontent.com/junaedkhandakar/game-dev-skill/main/skills/game-dev-skill/scripts/kit/person.js): Skinned clothed human (`person`, `stand`).
 - [car.js](https://raw.githubusercontent.com/junaedkhandakar/game-dev-skill/main/skills/game-dev-skill/scripts/kit/car.js): Sculpted coupe (`car`).
 - [steel.js](https://raw.githubusercontent.com/junaedkhandakar/game-dev-skill/main/skills/game-dev-skill/scripts/kit/steel.js): Brushed steel, folded `plate`, off-road `wheel`, `Mirror`.
+- [audio.js](https://raw.githubusercontent.com/junaedkhandakar/game-dev-skill/main/skills/game-dev-skill/scripts/kit/audio.js): Procedural WebAudio kit (`AudioKit`, 5-gear engine, wind/tyres, ambience, reverb, footsteps).
+- [nature.js](https://raw.githubusercontent.com/junaedkhandakar/game-dev-skill/main/skills/game-dev-skill/scripts/kit/nature.js): Instanced `grassField()`, procedural `tree()`, and 6-wave Gerstner `ocean()`.
+- [quality.js](https://raw.githubusercontent.com/junaedkhandakar/game-dev-skill/main/skills/game-dev-skill/scripts/kit/quality.js): Automatic FPS step-down governor (`QualityMonitor`).
+- [controls.js](https://raw.githubusercontent.com/junaedkhandakar/game-dev-skill/main/skills/game-dev-skill/scripts/kit/controls.js): Unified desktop + mobile touch `Input` and `SpringCamera`.
 - [get.mjs](https://raw.githubusercontent.com/junaedkhandakar/game-dev-skill/main/skills/game-dev-skill/scripts/kit/get.mjs): Poly Haven CC0 asset packer (`assets.js`).
 - [one.mjs](https://raw.githubusercontent.com/junaedkhandakar/game-dev-skill/main/skills/game-dev-skill/scripts/kit/one.mjs): Single-file offline HTML bundler.
+
+## Starter Example
+- [starter-scene.html](https://raw.githubusercontent.com/junaedkhandakar/game-dev-skill/main/examples/starter-scene.html): Runnable Three.js r185 scene wiring the kit together.

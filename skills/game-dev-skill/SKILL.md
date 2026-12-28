@@ -1,24 +1,32 @@
 ---
 name: game-dev-skill
 description: >-
-  Turns a simple Three.js browser game into a photorealistic version of itself using a
-  tested graphics kit (look.js, sculpt.js, person.js, car.js, steel.js, get.mjs, one.mjs),
-  CC0 Poly Haven scans, and a structured 8-step visual upgrade method with 100 targeted
-  graphics upgrades. Use when the user asks to "make it realistic", "make my game look real",
-  "improve game graphics", or wants to upgrade a Three.js game's lighting, materials,
-  post-processing, models, or audio.
+  Builds or upgrades Three.js browser games to photorealistic quality using an 11-file
+  tested graphics/audio/controls kit (look.js, sculpt.js, person.js, car.js, steel.js,
+  audio.js, nature.js, quality.js, controls.js, get.mjs, one.mjs), CC0 Poly Haven scans,
+  and a structured 8-step visual upgrade method with 100 targeted upgrades. Use when the
+  user asks to "make it realistic", "make my game look real", "improve game graphics", or
+  build a realistic 3D Three.js browser game from scratch.
 ---
 
 # Make It Realistic (Three.js Game Graphics Upgrade)
 
 Follow **THE METHOD** from step 1 to step 8 without asking unnecessary questions first. The user wants a visual result, not a lecture: do not explain graphics terms, do not list options, and do not stop halfway.
 
+## From-Scratch vs. Visual Upgrade
+
+- **Upgrading an existing game**: Follow **THE METHOD** (steps 1–8) directly.
+- **Building a new 3D game from scratch**: Start with [references/game-loop.md](./references/game-loop.md) + `scripts/kit/controls.js` + `scripts/kit/quality.js` (or copy `examples/starter-scene.html` as a base), then apply **THE METHOD** (steps 3–8) so lighting, materials, audio, and camera feel are realistic from frame one.
+
 ## Skill Contents
 
-- **Kit files** (`./scripts/kit/`): Ready-to-copy `look.js`, `sculpt.js`, `person.js`, `car.js`, `steel.js`, `get.mjs`, `one.mjs` (requires `three@0.182.0` or newer; target `0.185.0`).
+- **Kit files** (`./scripts/kit/`): Ready-to-copy `look.js`, `sculpt.js`, `person.js`, `car.js`, `steel.js`, `audio.js`, `nature.js`, `quality.js`, `controls.js`, `get.mjs`, `one.mjs` (requires `three@0.182.0` or newer; target `0.185.0`).
 - **100 Upgrades & Start Sets**: [references/upgrades.md](./references/upgrades.md)
 - **CC0 Materials, Skies & Models**: [references/materials.md](./references/materials.md)
 - **Kit Integration, Gotchas & Sculpting**: [references/kit-guide.md](./references/kit-guide.md)
+- **Shader Recipes (`surface()` Hooks)**: [references/shader-recipes.md](./references/shader-recipes.md)
+- **Game Loop, State & Touch Controls**: [references/game-loop.md](./references/game-loop.md)
+- **Performance & 60 FPS Budgets**: [references/performance.md](./references/performance.md)
 
 ---
 

@@ -8,24 +8,32 @@
 ---
 name: game-dev-skill
 description: >-
-  Turns a simple Three.js browser game into a photorealistic version of itself using a
-  tested graphics kit (look.js, sculpt.js, person.js, car.js, steel.js, get.mjs, one.mjs),
-  CC0 Poly Haven scans, and a structured 8-step visual upgrade method with 100 targeted
-  graphics upgrades. Use when the user asks to "make it realistic", "make my game look real",
-  "improve game graphics", or wants to upgrade a Three.js game's lighting, materials,
-  post-processing, models, or audio.
+  Builds or upgrades Three.js browser games to photorealistic quality using an 11-file
+  tested graphics/audio/controls kit (look.js, sculpt.js, person.js, car.js, steel.js,
+  audio.js, nature.js, quality.js, controls.js, get.mjs, one.mjs), CC0 Poly Haven scans,
+  and a structured 8-step visual upgrade method with 100 targeted upgrades. Use when the
+  user asks to "make it realistic", "make my game look real", "improve game graphics", or
+  build a realistic 3D Three.js browser game from scratch.
 ---
 
 # Make It Realistic (Three.js Game Graphics Upgrade)
 
 Follow **THE METHOD** from step 1 to step 8 without asking unnecessary questions first. The user wants a visual result, not a lecture: do not explain graphics terms, do not list options, and do not stop halfway.
 
+## From-Scratch vs. Visual Upgrade
+
+- **Upgrading an existing game**: Follow **THE METHOD** (steps 1–8) directly.
+- **Building a new 3D game from scratch**: Start with [references/game-loop.md](./references/game-loop.md) + `scripts/kit/controls.js` + `scripts/kit/quality.js` (or copy `examples/starter-scene.html` as a base), then apply **THE METHOD** (steps 3–8) so lighting, materials, audio, and camera feel are realistic from frame one.
+
 ## Skill Contents
 
-- **Kit files** (`./scripts/kit/`): Ready-to-copy `look.js`, `sculpt.js`, `person.js`, `car.js`, `steel.js`, `get.mjs`, `one.mjs` (requires `three@0.182.0` or newer; target `0.185.0`).
+- **Kit files** (`./scripts/kit/`): Ready-to-copy `look.js`, `sculpt.js`, `person.js`, `car.js`, `steel.js`, `audio.js`, `nature.js`, `quality.js`, `controls.js`, `get.mjs`, `one.mjs` (requires `three@0.182.0` or newer; target `0.185.0`).
 - **100 Upgrades & Start Sets**: [references/upgrades.md](./references/upgrades.md)
 - **CC0 Materials, Skies & Models**: [references/materials.md](./references/materials.md)
 - **Kit Integration, Gotchas & Sculpting**: [references/kit-guide.md](./references/kit-guide.md)
+- **Shader Recipes (`surface()` Hooks)**: [references/shader-recipes.md](./references/shader-recipes.md)
+- **Game Loop, State & Touch Controls**: [references/game-loop.md](./references/game-loop.md)
+- **Performance & 60 FPS Budgets**: [references/performance.md](./references/performance.md)
 
 ---
 
@@ -485,6 +493,323 @@ const g = sculpt((x, y, z) => {
 
 ---
 
+# Shader Recipes (`surface()` Hooks & Custom Effects)
+
+Use `surface(slug, { hook: { pars, low, color, rough, norm }, key })` from `kit/look.js` instead of laying extra decal meshes on top of ground or walls. Always pass a unique `key` per hook so Three.js compiles separate shader programs.
+
+Available variables inside `surface()` hooks:
+- `vWp`: world position in metres (`vec3`)
+- `vWn`: world normal (`vec3`)
+- `gV`: large-scale noise `0..1`
+- `gWet`, `gDamp`: puddle and dampness masks `0..1`
+- `vn(vec2)`: built-in 2D value noise `0..1`
+- `diffuseColor`, `roughnessFactor`: standard Three.js fragment variables
+
+---
+
+## 1. Road Markings, Wheel Tracks & Kerb Puddles (Upgrades 21, 41)
+
+Assumes road runs along `z`, centred at `x = 0`, half-width `4.0 m`, two lanes.
+
+```js
+const roadMat = surface('asphalt_02', {
+  metres: 3,
+  wet: 0.48,
+  top: true,
+  key: 'road-lanes',
+  hook: {
+    // Collect water in wheel tracks & along kerbs, drain off the crowned centre
+    low: `
+      + 0.10 * exp(-pow((abs(vWp.x) - 1.6) / 0.55, 2.))
+      + 0.15 * smoothstep(3.1, 3.8, abs(vWp.x))
+      - 0.12 * exp(-pow(vWp.x / 0.9, 2.))
+    `,
+    color: `
+      // Darkened, slightly smoother wheel lanes
+      float track = exp(-pow((abs(vWp.x) - 1.6) / 0.6, 2.));
+      diffuseColor.rgb *= mix(1., 0.84, track);
+
+      // Worn dashed centre line (#b9b6aa, never pure white)
+      float wear = smoothstep(0.28, 0.72, vn(vWp.xz * 4.5));
+      float dash = step(0.45, fract(vWp.z / 7.5)) * smoothstep(0.08, 0.05, abs(vWp.x));
+      float edge = smoothstep(0.10, 0.06, abs(abs(vWp.x) - 3.45));
+      float paint = max(dash, edge) * wear;
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.50, 0.49, 0.44), paint * 0.78);
+
+      // Gravel/dirt creeping in from the road shoulders
+      float shoulder = smoothstep(3.35, 3.95, abs(vWp.x) + (vn(vWp.xz * 1.4) - 0.5) * 0.35);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.22, 0.19, 0.15), shoulder * 0.65);
+    `,
+    rough: `
+      roughnessFactor *= mix(1., 0.85, exp(-pow((abs(vWp.x) - 1.6) / 0.6, 2.)));
+    `
+  }
+});
+```
+
+---
+
+## 2. Height Grime & Upward-Facing Dust / Snow (Upgrades 36, 38, 49)
+
+Adds rising base dirt near `y = 0` and subtle dust or snow settling on upward-facing ledges.
+
+```js
+const wallMat = surface('concrete_wall_008', {
+  metres: 2.7,
+  key: 'grime-dust',
+  hook: {
+    color: `
+      float baseDirt = smoothstep(0.85, 0.0, vWp.y + (vn(vWp.xz * 1.8) - 0.5) * 0.35);
+      float topDust = smoothstep(0.55, 0.92, normalize(vWn).y) * smoothstep(0.3, 0.8, gV);
+      diffuseColor.rgb *= mix(1., 0.68, baseDirt * 0.6);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.40, 0.36), topDust * 0.28);
+    `,
+    rough: `
+      float baseDirtR = smoothstep(0.85, 0.0, vWp.y);
+      roughnessFactor = mix(roughnessFactor, 0.92, baseDirtR * 0.5);
+    `
+  }
+});
+```
+
+---
+
+## 3. Parallax Interior-Mapped Windows (Upgrade 45)
+
+Fake 3D rooms behind dark reflective glass panes without adding interior geometry.
+
+```js
+const windowMat = new THREE.ShaderMaterial({
+  uniforms: { uSun: { value: sun.dir } },
+  vertexShader: `
+    varying vec2 vUv; varying vec3 vView, vN, vW;
+    void main() {
+      vUv = uv;
+      vec4 w = modelMatrix * vec4(position, 1.);
+      vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal);
+      vView = cameraPosition - w.xyz;
+      gl_Position = projectionMatrix * viewMatrix * w;
+    }`,
+  fragmentShader: `
+    varying vec2 vUv; varying vec3 vView, vN, vW; uniform vec3 uSun;
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    void main() {
+      vec2 cell = floor(vUv * vec2(4., 6.)), f = fract(vUv * vec2(4., 6.));
+      float lit = step(0.68, hash(cell));
+      vec3 V = normalize(vView);
+      // Offset back-wall UV by view angle for parallax depth
+      vec2 back = f - V.xy * 0.22;
+      float frame = step(0.06, f.x) * step(f.x, 0.94) * step(0.08, f.y) * step(f.y, 0.92);
+      float curtain = smoothstep(0.28, 0.18, f.x) * step(0.4, hash(cell + 9.));
+      vec3 room = mix(vec3(0.03, 0.04, 0.05), vec3(0.95, 0.78, 0.52) * (0.4 + 0.6 * smoothstep(0.9, 0.1, back.y)), lit);
+      room *= 1. - curtain * 0.65;
+      float F = 0.05 + 0.95 * pow(1. - max(dot(normalize(vN), V), 0.), 4.);
+      vec3 skyRef = mix(vec3(0.12, 0.16, 0.22), vec3(0.6, 0.5, 0.4), max(dot(reflect(-V, vN), uSun), 0.));
+      vec3 col = mix(vec3(0.08), mix(room, skyRef, F * 0.85), frame);
+      gl_FragColor = vec4(col, 1.);
+    }`
+});
+```
+
+---
+
+## 4. Coastal Wet-Rock Tide Band & Surf Foam (Upgrade 46)
+
+Apply to coastal rock or cliff `surface()` materials where water sits at `y = 0`.
+
+```js
+const uTime = { value: 0 }; // update each frame
+const cliffMat = surface('rock_face_03', {
+  metres: 4,
+  bump: 1.4,
+  key: 'coastal-tide',
+  uniforms: { uTime },
+  hook: {
+    pars: 'uniform float uTime;',
+    color: `
+      float tide = 1.45 + 0.35 * sin(uTime * 0.78 + vWp.z * 0.15);
+      float wetRock = smoothstep(tide + 0.25, tide - 0.35, vWp.y);
+      diffuseColor.rgb *= mix(1., 0.52, wetRock);
+      float foam = smoothstep(0.28, 0.0, abs(vWp.y - (0.15 + 0.18 * sin(uTime * 0.78)))) * smoothstep(0.45, 0.75, vn(vWp.xz * 2.5 + uTime * 0.3));
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.82, 0.84), foam * 0.85);
+    `,
+    rough: `
+      float wetR = smoothstep(1.6, 0.9, vWp.y);
+      roughnessFactor = mix(roughnessFactor, 0.18, wetR);
+    `
+  }
+});
+```
+
+---
+
+# Game Loop, State Machine & Lifecycle
+
+Use these patterns when building a Three.js game from scratch or refactoring a fragile loop so physics, frame pacing, mobile touch, and restarts stay rock-solid.
+
+---
+
+## 1. Fixed-Timestep Loop with `dt` Clamping & Blur Pause
+
+Never tie physics directly to raw `requestAnimationFrame` delta. Clamp `dt <= 0.05` and step physics in fixed increments (`1 / 60`) while rendering every frame.
+
+```js
+const STEP = 1 / 60;
+let acc = 0, last = performance.now(), paused = false;
+
+document.addEventListener('visibilitychange', () => {
+  paused = document.hidden;
+  if (!paused) last = performance.now();
+});
+
+function loop(now) {
+  requestAnimationFrame(loop);
+  if (paused) return;
+
+  const dt = Math.min(0.05, (now - last) * 0.001);
+  last = now;
+  acc += dt;
+
+  while (acc >= STEP) {
+    stepPhysics(STEP);
+    acc -= STEP;
+  }
+
+  updateVisuals(dt, acc / STEP);
+  quality.tick(now);
+  sun.follow(hero.position);
+  look.render();
+}
+requestAnimationFrame(loop);
+```
+
+---
+
+## 2. Clean Game State Machine + Replay Camera (Upgrade 89)
+
+Keep UI state transitions explicit: `'menu' | 'playing' | 'paused' | 'gameover'`.
+
+```js
+const state = { mode: 'menu', shot: 0, shotT: 0 };
+
+const REPLAY_SHOTS = [
+  { pos: [4.2, 1.05, 5.5], look: [0, 0.75, 0] },
+  { pos: [-5.0, 1.4, -3.5], look: [0, 0.8, 0.4] },
+  { pos: [2.2, 0.65, -5.8], look: [0, 0.85, 0] },
+  { pos: [-3.4, 2.2, 6.2], look: [0, 0.7, -0.5] },
+];
+
+function updateMenuCamera(dt, hero, camera, look) {
+  state.shotT += dt;
+  if (state.shotT > 4.0) {
+    state.shotT = 0;
+    state.shot = (state.shot + 1) % REPLAY_SHOTS.length;
+    look.prev = null; // prevent motion-blur smear across camera cut
+  }
+  const s = REPLAY_SHOTS[state.shot];
+  camera.position.set(
+    hero.position.x + s.pos[0] + state.shotT * 0.15,
+    hero.position.y + s.pos[1],
+    hero.position.z + s.pos[2]
+  );
+  camera.lookAt(hero.position.x + s.look[0], hero.position.y + s.look[1], hero.position.z + s.look[2]);
+}
+```
+
+---
+
+## 3. Unified Desktop + Mobile Controls (`kit/controls.js`)
+
+```js
+import { Input, SpringCamera } from './kit/controls.js';
+
+const input = new Input({ touch: 'auto', actions: ['jump', 'brake'] });
+const rig = new SpringCamera(camera, { posLag: 0.15, lookLag: 0.08, roll: 0.025 });
+
+// Inside updateVisuals(dt):
+// steer = input.x (-1..1), throttle = input.y (-1..1)
+rig.update(goalCamPos, goalLookAt, dt, { steer: input.x, speed, rough });
+```
+
+- On mobile (`540x960`), `Input` automatically renders a non-intrusive translucent thumbstick (bottom-left) and action buttons (bottom-right) that vanish on desktop.
+- Call `rig.kick(0.05)` on crashes or hard landings for instant tactile feedback (includes optional mobile haptic vibrate).
+
+---
+
+## 4. Clean Disposal on Restart / Level Change
+
+Prevent WebGL memory leaks when rebuilding levels:
+
+```js
+export function disposeObject(root) {
+  root.traverse((o) => {
+    if (o.geometry) o.geometry.dispose();
+    const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+    for (const m of mats) {
+      for (const v of Object.values(m)) if (v && v.isTexture) v.dispose();
+      m.dispose();
+    }
+  });
+}
+```
+
+---
+
+# Performance & 60 FPS Checklist
+
+Target **>= 50 FPS** on a normal laptop or mid-range phone at play size (`540x960` portrait or `1280x720` widescreen).
+
+---
+
+## 1. Budgets
+
+| Metric | Mobile Target | Desktop Target | How to Inspect |
+|---|---|---|---|
+| Draw calls | `< 100` | `< 200` | `renderer.info.render.calls` |
+| Triangles | `< 250k` | `< 800k` | `renderer.info.render.triangles` |
+| Pixel ratio | `<= 1.5` | `<= 1.5` (never `> 2`) | `renderer.getPixelRatio()` |
+| Shadow map | `1024` | `2048` | `sun.shadow.mapSize` |
+| `assets.js` size | `< 35 MB` | `< 60 MB` | File size after `get.mjs` |
+| Sculpt startup | `< 2 s` | `< 3 s` | `performance.now()` around `sculpt()` |
+
+---
+
+## 2. Highest-Impact Optimizations
+
+1. **Instance everything repeated**: Grass (`nature.js`), trees, rocks, posts, lamps, debris, and traffic must use `THREE.InstancedMesh`. Never add 200 individual `Mesh` objects to the scene.
+2. **Tighten the shadow frustum**: Set `shadow: 35–45` in `sky(scene, slug, { shadow: 40 })` and call `sun.follow(player.position)` every frame. A 200 m shadow box wastes texels and blurs contact shadows.
+3. **Disable shadows on tiny/far props**: Only hero, trees, buildings, and medium obstacles need `castShadow = true`. Grass blades and ground scatter only need `receiveShadow = true`.
+4. **Use `top: true` on flat ground**: `surface('asphalt_02', { metres: 3, top: true })` skips triplanar X/Z sampling on roads and floors (3x fewer texture fetches).
+5. **Never run `Mirror.update(true)` every frame**: Call `mirror.update(true)` once at load/teleport, then `mirror.update()` (1 cube face per frame) during gameplay.
+6. **Cache sculpted geometries**: `sculpt()` takes `0.2–2 s`. Build each unique car/person/prop once and share `geometry` across clones/instances. Use `fine: 1.8` for rival cars and `detail: 2` for distant people.
+7. **Always attach `QualityMonitor`** (`kit/quality.js`, upgrade `90`):
+   ```js
+   import { QualityMonitor } from './kit/quality.js';
+   const quality = new QualityMonitor(renderer, look, sun, {
+     onDrop: (k) => grass.setDensity(k)
+   });
+   // in loop: quality.tick(now);
+   ```
+
+---
+
+## 3. Quick Diagnostic Snippet
+
+Paste into DevTools console while running to diagnose bottlenecks in one line:
+
+```js
+console.log({
+  calls: renderer.info.render.calls,
+  tris: renderer.info.render.triangles,
+  geometries: renderer.info.memory.geometries,
+  textures: renderer.info.memory.textures,
+  dpr: renderer.getPixelRatio(),
+  lookCheck: window.__look && window.__hero ? window.__look.check(window.__hero) : null
+});
+```
+
+---
+
 # Tested Three.js Graphics Kit (`scripts/kit/`)
 
 ## `kit/look.js`
@@ -829,6 +1154,354 @@ export function wheel(mats, { r = .44, w = .29, spokes = 7, cover = false } = {}
   if (cover) { const s = []; for (let i = 0; i < 7; i++) { const a = i / 7 * 2 * Math.PI, b = (i + .5) / 7 * 2 * Math.PI; s.push(new THREE.Vector2(Math.cos(a) * q * .98, Math.sin(a) * q * .98), new THREE.Vector2(Math.cos(b) * q * .86, Math.sin(b) * q * .86)); } M(new THREE.ExtrudeGeometry(new THREE.Shape(s), { depth: .02, bevelSize: .006, bevelThickness: .008, bevelSegments: 2 }).rotateY(Math.PI / 2), mats.black, h * .7); }
   for (let i = 0; i < spokes; i++) { const a = i / spokes * 2 * Math.PI, s = M(new THREE.CapsuleGeometry(.019, q * .72, 3, 8), mats.rim, h * .72, Math.cos(a) * q * .55, Math.sin(a) * q * .55); s.rotation.x = a; s.scale.set(.9, 1, 1.5); } M(new THREE.CylinderGeometry(q * .24, q * .28, .04, 28).rotateZ(Math.PI / 2), mats.rim, h * .74); M(new THREE.CylinderGeometry(q * .62, q * .62, .02, 40).rotateZ(Math.PI / 2), mats.rim, h * .1);
   return g;
+}
+```
+
+## `kit/audio.js`
+
+```js audio.js
+// AUDIO: zero-asset procedural WebAudio kit (upgrades 91 to 99). Auto-unlocks on first gesture, master capped at 0.5.
+export class AudioKit {
+  constructor({ master = .5 } = {}) {
+    this.ctx = null; this.master = null; this.level = Math.min(.5, master); this.muted = false; this._noise = null; this._ready = [];
+    const unlock = () => { this.init(); if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); };
+    for (const e of ['pointerdown', 'keydown', 'touchstart']) window.addEventListener(e, unlock, { passive: true });
+    document.addEventListener('visibilitychange', () => { if (!this.ctx) return; document.hidden ? this.ctx.suspend() : (!this.muted && this.ctx.resume()); });
+  }
+  init() {
+    if (this.ctx) return this.ctx;
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
+    this.ctx = new AC(); this.master = this.ctx.createGain(); this.master.gain.value = this.muted ? 0 : this.level; this.master.connect(this.ctx.destination);
+    const len = this.ctx.sampleRate * 2, b = this.ctx.createBuffer(1, len, this.ctx.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1; this._noise = b;
+    while (this._ready.length) this._ready.shift()(this.ctx); return this.ctx;
+  }
+  onReady(fn) { this.ctx ? fn(this.ctx) : this._ready.push(fn); }
+  setMuted(m) { this.muted = !!m; if (this.master) this.master.gain.setTargetAtTime(this.muted ? 0 : this.level, this.ctx.currentTime, .04); }
+  noiseNode() { const s = this.ctx.createBufferSource(); s.buffer = this._noise; s.loop = true; return s; }
+  reverb(seconds = 1.8, decay = 2.6) {
+    const c = this.init(), len = (c.sampleRate * seconds) | 0, b = c.createBuffer(2, len, c.sampleRate);
+    for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(ch); let lp = 0; for (let i = 0; i < len; i++) { const t = 1 - i / len, w = (Math.random() * 2 - 1) * Math.pow(t, decay); lp += (w - lp) * (.15 + .85 * t); d[i] = lp; } }
+    const conv = c.createConvolver(); conv.buffer = b; return conv;
+  }
+  // 91. 5-gear engine (or electric whine)
+  engine({ gears = 5, electric = false, maxSpeed = 55 } = {}) {
+    let gear = 1, shiftT = 0, rpm = 900, active = false, nodes = null;
+    const setup = (c) => {
+      if (nodes) return; active = true;
+      const out = c.createGain(); out.gain.value = .22; out.connect(this.master);
+      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 450; lp.Q.value = 2.2;
+      const shaper = c.createWaveShaper(), curve = new Float32Array(256);
+      for (let i = 0; i < 256; i++) { const x = i / 128 - 1; curve[i] = Math.tanh(x * 2.4); } shaper.curve = curve;
+      shaper.connect(lp); lp.connect(out);
+      const oscs = (electric ? [1, 2] : [1, 1.008, .5, .497]).map((m) => { const o = c.createOscillator(); o.type = electric ? 'triangle' : 'sawtooth'; o.frequency.value = 60 * m; const g = c.createGain(); g.gain.value = electric ? .25 : .18; o.connect(g); g.connect(shaper); o.start(); return [o, m]; });
+      const nz = this.noiseNode(), nf = c.createBiquadFilter(), ng = c.createGain(); nf.type = 'bandpass'; nf.frequency.value = 900; ng.gain.value = .02; nz.connect(nf); nf.connect(ng); ng.connect(out); nz.start();
+      nodes = { out, lp, oscs, nz, ng };
+    };
+    this.onReady(setup);
+    return {
+      update: (speed = 0, throttle = 0, dt = .016) => {
+        if (!active || !this.ctx) return; const t = this.ctx.currentTime, v = Math.abs(speed), norm = Math.min(1, v / maxSpeed);
+        if (electric) { const f = 400 + norm * 1600; for (const [o, m] of nodes.oscs) o.frequency.setTargetAtTime(f * m, t, .04); nodes.lp.frequency.setTargetAtTime(600 + norm * 2400, t, .05); nodes.out.gain.setTargetAtTime(.04 + norm * .14 + throttle * .05, t, .05); return; }
+        const step = maxSpeed / gears, wantGear = Math.max(1, Math.min(gears, Math.floor(v / step) + 1));
+        if (wantGear > gear && shiftT <= 0) { gear = wantGear; shiftT = .18; rpm *= .6; } else if (wantGear < gear && v < (gear - 1) * step * .82) gear = wantGear;
+        shiftT = Math.max(0, shiftT - dt); const cut = shiftT > 0 ? 0 : throttle;
+        const targetRpm = 850 + ((v - (gear - 1) * step * .55) / (step * 1.15)) * 5200 + cut * 500;
+        rpm += (Math.max(800, Math.min(7200, targetRpm)) - rpm) * Math.min(1, dt * 10);
+        const fire = (rpm / 60) * 2; for (const [o, m] of nodes.oscs) o.frequency.setTargetAtTime(Math.max(25, fire * m), t, .03);
+        nodes.lp.frequency.setTargetAtTime(300 + cut * 2200 + (rpm / 7200) * 600, t, .05); nodes.ng.gain.setTargetAtTime(.01 + cut * .05, t, .05); nodes.out.gain.setTargetAtTime(.10 + cut * .14, t, .05);
+      },
+      stop: () => { if (!nodes) return; nodes.oscs.forEach(([o]) => o.stop()); nodes.nz.stop(); nodes = null; active = false; }
+    };
+  }
+  // 92. Wind and tyres (with wet hiss and drift squeal)
+  windAndTyres() {
+    let n = null;
+    this.onReady((c) => {
+      const mk = (type, freq, q) => { const s = this.noiseNode(), f = c.createBiquadFilter(), g = c.createGain(); f.type = type; f.frequency.value = freq; f.Q.value = q; g.gain.value = 0; s.connect(f); f.connect(g); g.connect(this.master); s.start(); return { s, f, g }; };
+      const wind = mk('bandpass', 420, .8), tyre = mk('bandpass', 220, .7), wet = mk('highpass', 1800, .5);
+      const sqG = c.createGain(); sqG.gain.value = 0; sqG.connect(this.master);
+      const sq = [880, 932].map((fr) => { const o = c.createOscillator(); o.type = 'sine'; o.frequency.value = fr; o.connect(sqG); o.start(); return o; });
+      n = { wind, tyre, wet, sqG, sq };
+    });
+    return {
+      update: (speed = 0, slip = 0, wetness = 0) => {
+        if (!n || !this.ctx) return; const t = this.ctx.currentTime, k = Math.min(1, Math.abs(speed) / 45), k2 = k * k;
+        n.wind.f.frequency.setTargetAtTime(300 + k * 600, t, .08); n.wind.g.gain.setTargetAtTime(k2 * .22, t, .08);
+        n.tyre.f.frequency.setTargetAtTime(120 + k * 280, t, .06); n.tyre.g.gain.setTargetAtTime(k * .16, t, .06);
+        n.wet.g.gain.setTargetAtTime(k2 * wetness * .14, t, .08);
+        const s = Math.max(0, Math.min(1, (slip - .2) * 1.4)) * (k > .08 ? 1 : 0);
+        n.sqG.gain.setTargetAtTime(s * .09, t, .04);
+      }
+    };
+  }
+  // 93, 94, 96, 99. Air of the place (outdoor, indoor, coast, horror)
+  ambience({ type = 'outdoor' } = {}) {
+    let nodes = null, timer = null;
+    this.onReady((c) => {
+      const out = c.createGain(); out.gain.value = .18;
+      if (type === 'indoor') { const rv = this.reverb(2.0, 2.8), dry = c.createGain(), wet = c.createGain(); dry.gain.value = .75; wet.gain.value = .25; out.connect(dry); out.connect(rv); rv.connect(wet); dry.connect(this.master); wet.connect(this.master); } else out.connect(this.master);
+      const near = this.noiseNode(), nf = c.createBiquadFilter(), ng = c.createGain(); nf.type = 'bandpass'; nf.frequency.value = type === 'indoor' ? 140 : 340; nf.Q.value = 1.2; ng.gain.value = type === 'horror' ? .06 : .14;
+      const lfo = c.createOscillator(), lg = c.createGain(); lfo.frequency.value = type === 'coast' ? .12 : .07; lg.gain.value = type === 'coast' ? 180 : 90; lfo.connect(lg); lg.connect(nf.frequency); lfo.start();
+      near.connect(nf); nf.connect(ng); ng.connect(out); near.start();
+      const far = this.noiseNode(), ff = c.createBiquadFilter(), fg = c.createGain(); ff.type = 'lowpass'; ff.frequency.value = type === 'coast' ? 600 : 220; fg.gain.value = type === 'horror' ? .08 : .10;
+      far.connect(ff); ff.connect(fg); fg.connect(out); far.start();
+      let hum = null; if (type === 'indoor' || type === 'horror') { hum = c.createOscillator(); hum.type = 'sine'; hum.frequency.value = type === 'horror' ? 45 : 50; const hg = c.createGain(); hg.gain.value = type === 'horror' ? .07 : .03; hum.connect(hg); hg.connect(out); hum.start(); }
+      nodes = { out, near, far, lfo, hum };
+      const ping = () => {
+        if (!nodes || document.hidden) return; const t = c.currentTime, o = c.createOscillator(), g = c.createGain(), p = c.createStereoPanner();
+        p.pan.value = Math.random() * 1.6 - .8; o.type = 'sine'; o.frequency.setValueAtTime(type === 'indoor' ? 120 + Math.random() * 80 : 700 + Math.random() * 600, t); o.frequency.exponentialRampToValueAtTime(type === 'indoor' ? 60 : 420, t + .18);
+        g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.035, t + .015); g.gain.exponentialRampToValueAtTime(.0001, t + .22);
+        o.connect(g); g.connect(p); p.connect(out); o.start(t); o.stop(t + .24);
+        timer = setTimeout(ping, (9 + Math.random() * 22) * 1000);
+      };
+      timer = setTimeout(ping, (6 + Math.random() * 10) * 1000);
+    });
+    return {
+      fadeTo: (v, sec = 1.2) => { if (nodes && this.ctx) nodes.out.gain.setTargetAtTime(v, this.ctx.currentTime, sec * .33); },
+      stop: () => { clearTimeout(timer); if (!nodes) return; nodes.near.stop(); nodes.far.stop(); nodes.lfo.stop(); nodes.hum && nodes.hum.stop(); nodes = null; }
+    };
+  }
+  // 97. Footsteps per surface
+  footsteps() {
+    return {
+      step: (surface = 'asphalt', running = false) => {
+        const c = this.ctx; if (!c || this.muted) return; const t = c.currentTime, pitch = .92 + Math.random() * .16, vol = (running ? .24 : .14) * (.8 + Math.random() * .4);
+        const s = this.noiseNode(), f = c.createBiquadFilter(), g = c.createGain();
+        const cfg = { asphalt: ['bandpass', 1400, 1.5, .05], gravel: ['bandpass', 2400, .9, .11], grass: ['highpass', 1800, .5, .09], wood: ['lowpass', 380, 2.0, .07], water: ['bandpass', 950, .7, .16] }[surface] || ['bandpass', 1200, 1, .06];
+        f.type = cfg[0]; f.frequency.value = cfg[1] * pitch; f.Q.value = cfg[2];
+        g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + .008); g.gain.exponentialRampToValueAtTime(.0001, t + cfg[3]);
+        s.connect(f); f.connect(g); g.connect(this.master); s.start(t); s.stop(t + cfg[3] + .02);
+        if (surface === 'wood' || surface === 'asphalt') { const th = c.createOscillator(), tg = c.createGain(); th.frequency.setValueAtTime((surface === 'wood' ? 125 : 95) * pitch, t); th.frequency.exponentialRampToValueAtTime(45, t + .05); tg.gain.setValueAtTime(vol * .7, t); tg.gain.exponentialRampToValueAtTime(.0001, t + .06); th.connect(tg); tg.connect(this.master); th.start(t); th.stop(t + .07); }
+      }
+    };
+  }
+}
+```
+
+## `kit/nature.js`
+
+```js nature.js
+// NATURE: instanced grass tufts with wind (25), procedural trees with leaf cards (26), and 6-wave Gerstner ocean (43).
+import * as THREE from 'three';
+
+// 25. Instanced grass field: 5 bent 3-segment blades per tuft, dark root to straw tip, wind + smooth distance fade.
+export function grassField(scene, { count = 24000, radius = 32, heightAt = () => 0, mask = () => 1, bladeH = .34, root = '#243018', tip = '#7c8252' } = {}) {
+  const pos = [], col = [], idx = [], c0 = new THREE.Color(root), c1 = new THREE.Color(tip), c = new THREE.Color();
+  for (let b = 0; b < 5; b++) {
+    const ang = (b / 5) * Math.PI * 2 + (b % 2) * .4, ox = Math.cos(ang) * .05, oz = Math.sin(ang) * .05, lean = .08 + (b % 3) * .04, base = pos.length / 3;
+    for (let s = 0; s <= 3; s++) {
+      const t = s / 3, w = .024 * (1 - t * .85), y = t * bladeH, bend = t * t * lean;
+      const sx = -Math.sin(ang) * w, sz = Math.cos(ang) * w, cx = ox + Math.cos(ang) * bend, cz = oz + Math.sin(ang) * bend;
+      c.copy(c0).lerp(c1, t * t);
+      pos.push(cx - sx, y, cz - sz, cx + sx, y, cz + sz); col.push(c.r, c.g, c.b, c.r, c.g, c.b);
+      if (s < 3) { const r = base + s * 2; idx.push(r, r + 1, r + 2, r + 1, r + 3, r + 2); }
+    }
+  }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); geo.setIndex(idx); geo.computeVertexNormals();
+  const uTime = { value: 0 }, uFocus = { value: new THREE.Vector3() }, uRad = { value: radius };
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .88, side: THREE.DoubleSide });
+  mat.onBeforeCompile = (s) => {
+    s.uniforms.uTime = uTime; s.uniforms.uFocus = uFocus; s.uniforms.uRad = uRad;
+    s.vertexShader = 'uniform float uTime, uRad; uniform vec3 uFocus;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      vec3 inst = (instanceMatrix * vec4(0., 0., 0., 1.)).xyz;
+      float dist = length(inst.xz - uFocus.xz), fade = 1. - smoothstep(uRad * .68, uRad, dist);
+      float h = clamp(position.y / ${bladeH.toFixed(3)}, 0., 1.);
+      float w = sin(uTime * 2.1 + inst.x * .35 + inst.z * .27) * .09 + sin(uTime * 4.3 + inst.x * .9) * .03;
+      transformed *= fade; transformed.x += w * h * h; transformed.z += w * .5 * h * h;`);
+  };
+  mat.customProgramCacheKey = () => 'grassField';
+  const mesh = new THREE.InstancedMesh(geo, mat, count), dummy = new THREE.Object3D(); let placed = 0, tries = 0;
+  while (placed < count && tries < count * 4) {
+    tries++; const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * radius, x = Math.cos(a) * r, z = Math.sin(a) * r;
+    if (Math.random() > mask(x, z)) continue;
+    dummy.position.set(x, heightAt(x, z), z); dummy.rotation.set(0, Math.random() * Math.PI * 2, 0); dummy.scale.setScalar(.7 + Math.random() * .75); dummy.updateMatrix();
+    mesh.setMatrixAt(placed++, dummy.matrix);
+  }
+  mesh.count = placed; mesh.receiveShadow = true; mesh.frustumCulled = false; scene.add(mesh);
+  return {
+    mesh, maxCount: placed,
+    update: (time, focus) => { uTime.value = time; if (focus) uFocus.value.copy(focus); },
+    setDensity: (k) => { mesh.count = Math.max(0, Math.floor(placed * Math.max(0, Math.min(1, k)))); }
+  };
+}
+
+// 26. Procedural tree: tapered bent trunk + branches + crossed leaf-cluster cards with radial crown normals.
+function leafTexture(color) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 256; const g = cv.getContext('2d'), base = new THREE.Color(color);
+  for (let i = 0; i < 18; i++) {
+    const a = (i / 18) * Math.PI * 2 + Math.random() * .4, r = 24 + Math.random() * 68, x = 128 + Math.cos(a) * r, y = 128 + Math.sin(a) * r;
+    const c = base.clone().offsetHSL((Math.random() - .5) * .04, (Math.random() - .5) * .08, (Math.random() - .5) * .12);
+    g.save(); g.translate(x, y); g.rotate(a + (Math.random() - .5) * .9); g.fillStyle = '#' + c.getHexString();
+    g.beginPath(); g.ellipse(0, 0, 26 + Math.random() * 14, 12 + Math.random() * 7, 0, 0, Math.PI * 2); g.fill(); g.restore();
+  }
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+export function tree({ kind = 'broadleaf', seed = 1, height = 9, barkMat = null, leafColor = '#3f532c' } = {}) {
+  let s = seed * 9301 + 49297; const rnd = () => ((s = (s * 9301 + 49297) % 233280) / 233280);
+  const g = new THREE.Group(), bm = barkMat || new THREE.MeshStandardMaterial({ color: '#473c32', roughness: .92 });
+  const tips = [], branch = (from, dir, len, r0, r1, depth) => {
+    const mid = from.clone().addScaledVector(dir, len * .5).add(new THREE.Vector3((rnd() - .5) * len * .16, 0, (rnd() - .5) * len * .16));
+    const to = from.clone().addScaledVector(dir, len), curve = new THREE.QuadraticBezierCurve3(from, mid, to);
+    const tube = new THREE.TubeGeometry(curve, 6, r0, 7, false), p = tube.attributes.position;
+    for (let i = 0; i < p.count; i++) { const t = Math.floor(i / 8) / 6, c = curve.getPoint(t), k = (r0 + (r1 - r0) * t) / r0; p.setXYZ(i, c.x + (p.getX(i) - c.x) * k, c.y + (p.getY(i) - c.y) * k, c.z + (p.getZ(i) - c.z) * k); }
+    tube.computeVertexNormals(); const m = new THREE.Mesh(tube, bm); m.castShadow = m.receiveShadow = true; g.add(m);
+    if (depth <= 0) { tips.push(to); return; }
+    const n = kind === 'pine' ? 4 : 3;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + rnd() * .9, spread = kind === 'pine' ? .95 : .55 + rnd() * .35;
+      const nd = dir.clone().add(new THREE.Vector3(Math.cos(a) * spread, kind === 'pine' ? -.25 : .2, Math.sin(a) * spread)).normalize();
+      branch(curve.getPoint(.55 + (i / n) * .42), nd, len * (.58 + rnd() * .16), r1 * .9, r1 * .45, depth - 1);
+    }
+  };
+  branch(new THREE.Vector3(), new THREE.Vector3((rnd() - .5) * .08, 1, (rnd() - .5) * .08).normalize(), height * (kind === 'pine' ? .85 : .46), height * .042, height * .018, kind === 'dead' ? 3 : 2);
+  if (kind !== 'dead' && tips.length) {
+    const lm = new THREE.MeshStandardMaterial({ map: leafTexture(leafColor), alphaTest: .5, side: THREE.DoubleSide, roughness: .82 });
+    const card = new THREE.PlaneGeometry(1.15, 1.15), center = tips.reduce((a, b) => a.add(b), new THREE.Vector3()).divideScalar(tips.length);
+    const total = tips.length * 14, inst = new THREE.InstancedMesh(card, lm, total), dummy = new THREE.Object3D(); let k = 0;
+    for (const tip of tips) for (let i = 0; i < 14; i++) {
+      const p = tip.clone().add(new THREE.Vector3((rnd() - .5) * 2.1, (rnd() - .5) * 1.4, (rnd() - .5) * 2.1));
+      dummy.position.copy(p); dummy.lookAt(p.clone().add(p.clone().sub(center).normalize())); dummy.rotateZ(rnd() * Math.PI * 2); dummy.scale.setScalar(.7 + rnd() * .75); dummy.updateMatrix();
+      inst.setMatrixAt(k++, dummy.matrix);
+    }
+    inst.castShadow = inst.receiveShadow = true; g.add(inst);
+  }
+  return g;
+}
+
+// 43. 6-wave Gerstner sea with Fresnel sky reflection and sun glitter.
+export function ocean(scene, { size = 1200, segs = 160, sun = null, deep = '#0b2a33', crest = '#2f6f6c' } = {}) {
+  const geo = new THREE.PlaneGeometry(size, size, segs, segs).rotateX(-Math.PI / 2);
+  const uTime = { value: 0 }, uSunDir = { value: sun ? sun.dir.clone() : new THREE.Vector3(.3, .25, -.9).normalize() }, uSunCol = { value: sun ? sun.color.clone() : new THREE.Color('#ffd4a3') };
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uTime, uSunDir, uSunCol, uDeep: { value: new THREE.Color(deep) }, uCrest: { value: new THREE.Color(crest) } },
+    vertexShader: `uniform float uTime; varying vec3 vW, vN; varying float vH;
+      void main(){ vec3 p = (modelMatrix * vec4(position, 1.)).xyz; vec3 d = vec3(0.), t = vec3(1., 0., 0.), b = vec3(0., 0., 1.);
+        float L[6]; L[0]=70.; L[1]=41.; L[2]=23.; L[3]=11.; L[4]=6.; L[5]=3.;
+        vec2 D[6]; D[0]=normalize(vec2(.9,.4)); D[1]=normalize(vec2(.7,.7)); D[2]=normalize(vec2(.95,-.2)); D[3]=normalize(vec2(.5,.85)); D[4]=normalize(vec2(.8,-.5)); D[5]=normalize(vec2(.3,.95));
+        for (int i = 0; i < 6; i++) { float k = 6.28318 / L[i], a = L[i] / 42., c = sqrt(9.8 / k), f = k * (dot(D[i], p.xz) - c * uTime);
+          float s = sin(f), cs = cos(f), q = .35;
+          d.x += D[i].x * q * a * cs; d.y += a * s; d.z += D[i].y * q * a * cs;
+          t += vec3(-D[i].x * D[i].x * q * a * k * s, D[i].x * a * k * cs, -D[i].x * D[i].y * q * a * k * s);
+          b += vec3(-D[i].x * D[i].y * q * a * k * s, D[i].y * a * k * cs, -D[i].y * D[i].y * q * a * k * s);
+        }
+        vW = p + d; vN = normalize(cross(b, t)); vH = d.y; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.); }`,
+    fragmentShader: `uniform float uTime; uniform vec3 uSunDir, uSunCol, uDeep, uCrest; varying vec3 vW, vN; varying float vH;
+      float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + 1.), f.x), f.y); }
+      void main(){ vec3 v = normalize(cameraPosition - vW); float dist = length(cameraPosition - vW), detail = smoothstep(260., 15., dist);
+        vec2 r1 = vec2(n(vW.xz * .65 + uTime * .45), n(vW.xz * .65 - uTime * .35 + 17.)) - .5;
+        vec2 r2 = vec2(n(vW.xz * 2.1 - uTime * .8), n(vW.xz * 2.1 + uTime * .6 + 41.)) - .5;
+        vec3 N = normalize(vN + vec3(r1.x + r2.x * .5, 0., r1.y + r2.y * .5) * .28 * detail);
+        float F = .02 + .98 * pow(1. - max(dot(N, v), 0.), 5.);
+        vec3 col = mix(uDeep, uCrest, smoothstep(-.3, .9, vH) * .45 + max(dot(N, uSunDir), 0.) * .25);
+        vec3 skyRef = mix(vec3(.22, .30, .38), uSunCol * .85, pow(max(dot(reflect(-v, N), uSunDir), 0.), 3.));
+        float glint = pow(max(dot(reflect(-v, N), uSunDir), 0.), mix(220., 36., clamp(dist / 350., 0., 1.)));
+        gl_FragColor = vec4(mix(col, skyRef, F) + uSunCol * glint * 2.2, 1.); }`
+  });
+  const mesh = new THREE.Mesh(geo, mat); scene.add(mesh);
+  return {
+    mesh,
+    update: (time, camPos) => { uTime.value = time; if (camPos) { mesh.position.x = Math.round(camPos.x / 20) * 20; mesh.position.z = Math.round(camPos.z / 20) * 20; } }
+  };
+}
+```
+
+## `kit/quality.js`
+
+```js quality.js
+// QUALITY: automatic performance step-down for slow machines (upgrade 90).
+// Measures 90 frames; under 45 FPS steps down in order: DPR 1.5 -> 1.25 -> shadow map 1024 -> Look steps 8 -> half small props -> DPR 1.
+export class QualityMonitor {
+  constructor(renderer, look, sun = null, { targetFps = 45, windowFrames = 90, onDrop = null } = {}) {
+    Object.assign(this, { renderer, look, sun, targetFps, windowFrames, onDrop, level: 0, fps: 60, frames: 0, start: 0, recoveries: 0 });
+  }
+  tick(now = performance.now()) {
+    if (!this.start) { this.start = now; return this.level; }
+    if (++this.frames < this.windowFrames) return this.level;
+    const elapsed = (now - this.start) * .001; this.fps = Math.round(this.frames / Math.max(.001, elapsed));
+    this.frames = 0; this.start = now;
+    if (this.fps < this.targetFps && this.level < 6) this.apply(++this.level);
+    else if (this.fps > 57 && this.level > 0 && this.recoveries < 1) { this.recoveries++; this.apply(--this.level); }
+    return this.level;
+  }
+  apply(lvl) {
+    const r = this.renderer, dpr = window.devicePixelRatio || 1;
+    if (lvl === 0) r.setPixelRatio(Math.min(dpr, 2));
+    if (lvl === 1) r.setPixelRatio(Math.min(dpr, 1.5));
+    if (lvl === 2) r.setPixelRatio(Math.min(dpr, 1.25));
+    if (lvl === 3 && this.sun && this.sun.shadow) {
+      this.sun.shadow.mapSize.set(1024, 1024);
+      if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
+    }
+    if (lvl === 4 && this.look) { this.look.o.steps = 8; this.look.mHalf.defines.STEPS = 8; this.look.mHalf.needsUpdate = true; }
+    if (lvl === 5 && this.onDrop) this.onDrop(.5);
+    if (lvl === 6) r.setPixelRatio(1);
+  }
+}
+```
+
+## `kit/controls.js`
+
+```js controls.js
+// CONTROLS: unified desktop + mobile (540x960) input and spring-damped chase camera (upgrades 85 & 98).
+import * as THREE from 'three';
+
+export class Input {
+  constructor({ touch = 'auto', actions = ['jump', 'brake'] } = {}) {
+    this.keys = new Set(); this.actions = Object.fromEntries(actions.map((a) => [a, false])); this.tx = 0; this.ty = 0;
+    this.isTouch = touch === true || (touch === 'auto' && ('ontouchstart' in window || navigator.maxTouchPoints > 0));
+    this._kd = (e) => { this.keys.add(e.code); this._syncKey(e.code, true); };
+    this._ku = (e) => { this.keys.delete(e.code); this._syncKey(e.code, false); };
+    window.addEventListener('keydown', this._kd); window.addEventListener('keyup', this._ku);
+    window.addEventListener('blur', () => { this.keys.clear(); this.tx = this.ty = 0; for (const k in this.actions) this.actions[k] = false; });
+    if (this.isTouch) this._mountTouch(actions);
+  }
+  _syncKey(code, v) {
+    if (code === 'Space' && 'jump' in this.actions) this.actions.jump = v;
+    if ((code === 'ShiftLeft' || code === 'ShiftRight') && 'brake' in this.actions) this.actions.brake = v;
+  }
+  get x() { return Math.max(-1, Math.min(1, (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) - (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0) + this.tx)); }
+  get y() { return Math.max(-1, Math.min(1, (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0) - (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0) + this.ty)); }
+  _mountTouch(actions) {
+    const ui = this._ui = document.createElement('div');
+    ui.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:20;user-select:none;-webkit-user-select:none;touch-action:none;';
+    const pad = document.createElement('div'); pad.style.cssText = 'position:absolute;left:18px;bottom:22px;width:116px;height:116px;border-radius:50%;border:1px solid rgba(255,255,255,.28);background:rgba(0,0,0,.18);pointer-events:auto;';
+    const knob = document.createElement('div'); knob.style.cssText = 'position:absolute;left:38px;top:38px;width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.45);'; pad.appendChild(knob); ui.appendChild(pad);
+    let pid = null, cx = 0, cy = 0;
+    pad.addEventListener('pointerdown', (e) => { pid = e.pointerId; pad.setPointerCapture(pid); const r = pad.getBoundingClientRect(); cx = r.left + r.width / 2; cy = r.top + r.height / 2; });
+    pad.addEventListener('pointermove', (e) => { if (e.pointerId !== pid) return; const dx = e.clientX - cx, dy = e.clientY - cy, d = Math.hypot(dx, dy), m = 42, k = d > m ? m / d : 1; this.tx = (dx * k) / m; this.ty = -(dy * k) / m; knob.style.transform = `translate(${dx * k}px,${dy * k}px)`; });
+    const reset = (e) => { if (e.pointerId !== pid) return; pid = null; this.tx = this.ty = 0; knob.style.transform = ''; };
+    pad.addEventListener('pointerup', reset); pad.addEventListener('pointercancel', reset);
+    actions.forEach((name, i) => {
+      const b = document.createElement('button'); b.textContent = name.toUpperCase();
+      b.style.cssText = `position:absolute;right:${20 + i * 74}px;bottom:34px;width:62px;height:62px;border-radius:50%;border:1px solid rgba(255,255,255,.32);background:rgba(0,0,0,.22);color:rgba(255,255,255,.85);font:600 11px system-ui;letter-spacing:.04em;pointer-events:auto;`;
+      b.addEventListener('pointerdown', () => { this.actions[name] = true; b.style.background = 'rgba(255,255,255,.28)'; });
+      const off = () => { this.actions[name] = false; b.style.background = 'rgba(0,0,0,.22)'; };
+      b.addEventListener('pointerup', off); b.addEventListener('pointercancel', off); ui.appendChild(b);
+    });
+    document.body.appendChild(ui);
+  }
+  dispose() { window.removeEventListener('keydown', this._kd); window.removeEventListener('keyup', this._ku); this._ui && this._ui.remove(); }
+}
+
+export class SpringCamera {
+  constructor(camera, { posLag = .15, lookLag = .08, roll = .028, noise = .0022 } = {}) {
+    Object.assign(this, { camera, posLag, lookLag, roll, noise, pos: camera.position.clone(), look: new THREE.Vector3(), curRoll: 0, kickV: 0, t: 0, ready: false });
+  }
+  kick(amount = .04) { this.kickV = Math.max(this.kickV, amount); if (navigator.vibrate) navigator.vibrate(30); }
+  update(goalPos, goalLook, dt = .016, { steer = 0, speed = 0, rough = 0 } = {}) {
+    this.t += dt;
+    if (!this.ready) { this.pos.copy(goalPos); this.look.copy(goalLook); this.ready = true; }
+    const kp = 1 - Math.exp(-dt / Math.max(.005, this.posLag)), kl = 1 - Math.exp(-dt / Math.max(.005, this.lookLag));
+    this.pos.lerp(goalPos, kp); this.look.lerp(goalLook, kl);
+    const amp = this.noise * (1 + Math.min(2, speed * .04) + rough * 3) + this.kickV;
+    this.kickV *= Math.exp(-dt * 14);
+    this.camera.position.set(this.pos.x + Math.sin(this.t * 11.3) * amp, this.pos.y + Math.cos(this.t * 14.7) * amp, this.pos.z);
+    this.camera.lookAt(this.look);
+    this.curRoll += (-steer * this.roll - this.curRoll) * Math.min(1, dt * 8);
+    this.camera.rotateZ(this.curRoll);
+  }
 }
 ```
 

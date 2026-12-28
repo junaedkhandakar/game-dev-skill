@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no" />
+<title>game-dev-skill Starter Scene</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #090b0f; font: 600 15px/1.3 system-ui, sans-serif; color: rgba(255,255,255,.86); }
+  canvas { display: block; width: 100%; height: 100%; }
+  #hud { position: fixed; top: 18px; left: 20px; letter-spacing: .04em; text-shadow: 0 2px 10px rgba(0,0,0,.65); pointer-events: none; font-variant-numeric: tabular-nums; }
+  #hint { position: fixed; bottom: 18px; left: 20px; font-size: 13px; opacity: .65; letter-spacing: .04em; text-shadow: 0 2px 8px rgba(0,0,0,.7); pointer-events: none; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.185.0/build/three.module.min.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.185.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="hud">0 KM/H</div>
+<div id="hint">WASD / ARROWS TO DRIVE · SPACE BRAKE</div>
+<script type="module">
+import * as THREE from 'three';
+import { sky, surface, ready, Look } from '../skills/game-dev-skill/scripts/kit/look.js';
+import { car } from '../skills/game-dev-skill/scripts/kit/car.js';
+import { Mirror } from '../skills/game-dev-skill/scripts/kit/steel.js';
+import { grassField, tree } from '../skills/game-dev-skill/scripts/kit/nature.js';
+import { AudioKit } from '../skills/game-dev-skill/scripts/kit/audio.js';
+import { QualityMonitor } from '../skills/game-dev-skill/scripts/kit/quality.js';
+import { Input, SpringCamera } from '../skills/game-dev-skill/scripts/kit/controls.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(46, innerWidth / innerHeight, 0.1, 1500);
+
+// 1. Sky + low evening sun
+const sun = await sky(scene, 'kloppenheim_06_puresky', { to: -Math.PI / 2 - .42, sunPower: 2.8, shadow: 42 });
+
+// 2. Wet asphalt road + grass verge
+const roadMat = surface('asphalt_02', {
+  metres: 3, wet: .46, top: true, key: 'starter-road',
+  hook: {
+    low: '+ .10 * exp(-pow((abs(vWp.x) - 1.5) / .55, 2.)) + .14 * smoothstep(3.1, 3.8, abs(vWp.x)) - .12 * exp(-pow(vWp.x / .9, 2.))',
+    color: `
+      float wear = smoothstep(.28, .72, vn(vWp.xz * 4.5));
+      float dash = step(.45, fract(vWp.z / 7.5)) * smoothstep(.08, .05, abs(vWp.x));
+      float edge = smoothstep(.10, .06, abs(abs(vWp.x) - 3.45));
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.50, .49, .44), max(dash, edge) * wear * .75);
+    `
+  }
+});
+const road = new THREE.Mesh(new THREE.PlaneGeometry(8, 600, 16, 120).rotateX(-Math.PI / 2), roadMat);
+road.receiveShadow = true;
+scene.add(road);
+
+const vergeMat = surface('withered_grass', { metres: 2.5, top: true, key: 'starter-verge' });
+const verge = new THREE.Mesh(new THREE.PlaneGeometry(240, 600).rotateX(-Math.PI / 2), vergeMat);
+verge.position.y = -0.02;
+verge.receiveShadow = true;
+scene.add(verge);
+
+// 3. Instanced grass + roadside trees
+const grass = grassField(scene, { count: 14000, radius: 34, mask: (x) => Math.abs(x) > 4.2 ? 1 : 0 });
+for (let i = 0; i < 16; i++) {
+  const side = i % 2 ? 1 : -1;
+  const t = tree({ kind: i % 3 ? 'broadleaf' : 'pine', seed: i + 1, height: 8 + (i % 4) * 1.4 });
+  t.position.set(side * (6.5 + (i % 5) * 1.6), -0.02, -i * 14 + 30);
+  t.rotation.y = i * 1.7;
+  scene.add(t);
+}
+
+// 4. Hero car + live environment mirror
+const mats = {
+  paint: new THREE.MeshPhysicalMaterial({ color: '#14264f', metalness: .52, roughness: .32, clearcoat: 1, clearcoatRoughness: .03 }),
+  glass: new THREE.MeshPhysicalMaterial({ color: '#080b10', roughness: .05, metalness: .1 }),
+  black: new THREE.MeshStandardMaterial({ color: '#111214', roughness: .75 }),
+  chrome: new THREE.MeshStandardMaterial({ color: '#c8ccd0', metalness: 1, roughness: .18 }),
+  rubber: new THREE.MeshStandardMaterial({ color: '#141517', roughness: .88 }),
+  rim: new THREE.MeshStandardMaterial({ color: '#a8aeb4', metalness: .9, roughness: .22 }),
+  lampFront: new THREE.MeshStandardMaterial({ color: '#fff4e0', emissive: '#ffeed0', emissiveIntensity: 4.5 }),
+  lampRear: new THREE.MeshStandardMaterial({ color: '#38120c', emissive: '#ffb070', emissiveIntensity: .9 })
+};
+const hero = car(mats);
+hero.rotation.y = Math.PI; // face -z
+scene.add(hero);
+
+const mirror = new Mirror(renderer, scene, hero).use(mats.paint, mats.glass, mats.rim, mats.chrome);
+
+// 5. Camera post-processing, quality monitor, controls, audio
+const look = new Look(renderer, scene, camera, { lamp: sun, fog: .0025, fogTop: 48, fogColor: '#fff', flare: .65, exposure: 1.12, contrast: 1.22 });
+look.sharp(hero);
+const quality = new QualityMonitor(renderer, look, sun, { onDrop: (k) => grass.setDensity(k) });
+const input = new Input({ touch: 'auto', actions: ['brake'] });
+const rig = new SpringCamera(camera, { posLag: .14, lookLag: .08, roll: .025 });
+const audio = new AudioKit();
+const eng = audio.engine({ gears: 5, maxSpeed: 48 });
+const wind = audio.windAndTyres();
+audio.ambience({ type: 'outdoor' });
+
+await ready();
+mirror.update(true);
+
+// Expose QA hooks for look.check(hero)
+window.__look = look;
+window.__hero = hero;
+
+const hud = document.getElementById('hud');
+let speed = 0, heading = 0, last = performance.now(), t = 0;
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(.05, (now - last) * .001);
+  last = now; t += dt;
+
+  const throttle = Math.max(0, input.y), brake = input.actions.brake || input.y < 0;
+  speed += (throttle * 18 - (brake ? 28 : 0) - speed * .45) * dt;
+  speed = Math.max(-6, Math.min(44, speed));
+  heading -= input.x * dt * 1.45 * Math.min(1, Math.abs(speed) / 6);
+
+  hero.position.x = THREE.MathUtils.clamp(hero.position.x - Math.sin(heading) * speed * dt, -3.2, 3.2);
+  hero.position.z -= Math.cos(heading) * speed * dt;
+  if (hero.position.z < -220) hero.position.z += 220;
+  hero.rotation.y = Math.PI + heading;
+  for (const w of hero.wheels) w.rotation.x += (speed / .345) * dt;
+
+  mats.lampRear.emissiveIntensity = brake ? 1.8 : .9;
+  look.o.blur = Math.min(.5, Math.abs(speed) / 70);
+
+  const back = new THREE.Vector3(Math.sin(heading) * 5.8, 1.85, Math.cos(heading) * 5.8);
+  const goalPos = hero.position.clone().add(back);
+  const goalLook = hero.position.clone().add(new THREE.Vector3(-Math.sin(heading) * 4, .85, -Math.cos(heading) * 4));
+  rig.update(goalPos, goalLook, dt, { steer: input.x, speed: Math.abs(speed) });
+
+  grass.update(t, hero.position);
+  eng.update(speed, throttle, dt);
+  wind.update(speed, Math.abs(input.x) * (Math.abs(speed) > 15 ? .5 : 0), .5);
+  quality.tick(now);
+
+  sun.follow(hero.position);
+  mirror.update();
+  look.render();
+  hud.textContent = `${Math.round(Math.abs(speed) * 3.6)} KM/H`;
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
