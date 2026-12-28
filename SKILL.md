@@ -1,5 +1,5 @@
 ---
-name: make-it-realistic
+name: game-dev-skill
 description: >-
   Turns a simple Three.js browser game into a photorealistic version of itself using a
   tested graphics kit (look.js, sculpt.js, person.js, car.js, steel.js, get.mjs, one.mjs),

@@ -1,4 +1,4 @@
-# make-it-realistic
+# game-dev-skill
 
 A game-dev skill (`SKILL.md`) and tested Three.js graphics kit that turns simple Three.js browser games into realistic versions of themselves using a structured 8-step upgrade method, 100 targeted visual/audio upgrades, and CC0 Poly Haven scans.
 
@@ -22,8 +22,8 @@ A game-dev skill (`SKILL.md`) and tested Three.js graphics kit that turns simple
 
 Copy this folder into your global or workspace skills directory:
 
-- **Antigravity (Global):** `~/.gemini/config/skills/make-it-realistic/`
-- **Project / Workspace:** `.agents/skills/make-it-realistic/`
+- **Antigravity (Global):** `~/.gemini/config/skills/game-dev-skill/`
+- **Project / Workspace:** `.agents/skills/game-dev-skill/`
 
 ## License
 
